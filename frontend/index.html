@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Research Agent</title>
+  <!-- marked.js — Markdown parser so the agent's summary renders with headers/bold/lists -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    /* ── Reset & base ─────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:          #0f1117;
+      --surface:     #1a1d27;
+      --border:      #2a2d3a;
+      --text:        #e0e2ec;
+      --muted:       #6c7086;
+      --accent:      #7c9cff;  /* Wikipedia blue */
+      --ddg:         #ff9800;  /* DuckDuckGo orange */
+      --fetch:       #8a93a4;  /* fetch_url gray */
+      --green:       #4caf50;
+      --red:         #f44336;
+      --radius:      8px;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Header ───────────────────────────────────────────────── */
+    header {
+      padding: 1.25rem 2rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    header h1 { font-size: 1.25rem; font-weight: 600; }
+    header span { font-size: 0.8rem; color: var(--muted); }
+
+    /* ── Layout ───────────────────────────────────────────────── */
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr 320px;
+      flex: 1;
+      gap: 0;
+    }
+
+    /* ── Main panel ───────────────────────────────────────────── */
+    .main {
+      padding: 2rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+      border-right: 1px solid var(--border);
+    }
+
+    /* ── Search bar ───────────────────────────────────────────── */
+    .search-row {
+      display: flex;
+      gap: 0.75rem;
+    }
+    .search-row input {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      color: var(--text);
+      font-size: 1rem;
+      padding: 0.75rem 1rem;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    .search-row input:focus { border-color: var(--accent); }
+    .search-row input::placeholder { color: var(--muted); }
+
+    .btn {
+      background: var(--accent);
+      border: none;
+      border-radius: var(--radius);
+      color: #fff;
+      cursor: pointer;
+      font-size: 0.95rem;
+      font-weight: 600;
+      padding: 0.75rem 1.5rem;
+      transition: opacity 0.2s;
+    }
+    .btn:hover   { opacity: 0.85; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* ── Duplicate banner ─────────────────────────────────────── */
+    #dup-banner {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0.9rem 1.2rem;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    #dup-banner strong { color: var(--text); }
+    #dup-banner .dup-actions { display: flex; gap: 0.75rem; margin-top: 0.6rem; }
+    #dup-banner .dup-btn {
+      background: none;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      cursor: pointer;
+      font-size: 0.85rem;
+      padding: 0.3rem 0.8rem;
+    }
+    #dup-banner .dup-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* ── Step stream ──────────────────────────────────────────── */
+    #steps {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      min-height: 120px;
+      max-height: 340px;
+      overflow-y: auto;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+      font-size: 0.85rem;
+    }
+
+    .step {
+      display: flex;
+      gap: 0.6rem;
+      align-items: flex-start;
+      padding: 0.35rem 0.5rem;
+      border-radius: 6px;
+    }
+    .step-icon { font-size: 0.9rem; flex-shrink: 0; line-height: 1.4; }
+    .step-body { line-height: 1.4; word-break: break-word; }
+
+    /* Color per tool */
+    .step.wikipedia { border-left: 3px solid var(--accent); }
+    .step.ddg        { border-left: 3px solid var(--ddg); }
+    .step.fetch      { border-left: 3px solid var(--fetch); }
+    .step.system     { border-left: 3px solid var(--border); color: var(--muted); }
+
+    .tool-label {
+      font-weight: 700;
+      text-transform: uppercase;
+      font-size: 0.72rem;
+      letter-spacing: 0.04em;
+    }
+    .wikipedia .tool-label { color: var(--accent); }
+    .ddg        .tool-label { color: var(--ddg); }
+    .fetch      .tool-label { color: var(--fetch); }
+
+    /* ── Summary panel ────────────────────────────────────────── */
+    #summary-wrap {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.5rem;
+    }
+    #summary-wrap h2 {
+      font-size: 1.05rem;
+      margin-bottom: 1rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      font-size: 0.8rem;
+    }
+    /* marked.js output styling */
+    #summary-content h1, #summary-content h2, #summary-content h3 {
+      margin: 1rem 0 0.5rem;
+      font-size: 1rem;
+      color: var(--accent);
+    }
+    #summary-content p  { margin-bottom: 0.75rem; line-height: 1.65; }
+    #summary-content ul, #summary-content ol {
+      margin: 0.5rem 0 0.75rem 1.5rem;
+      line-height: 1.65;
+    }
+    #summary-content strong { color: #fff; }
+
+    /* ── Sidebar ──────────────────────────────────────────────── */
+    .sidebar {
+      padding: 1.5rem 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      overflow-y: auto;
+    }
+    .sidebar h2 {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .session-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0.75rem 0.9rem;
+      cursor: pointer;
+      transition: border-color 0.2s;
+    }
+    .session-card:hover { border-color: var(--accent); }
+    .session-card .s-topic {
+      font-size: 0.9rem;
+      font-weight: 600;
+      margin-bottom: 0.25rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .session-card .s-meta {
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+    .session-card .s-summary-preview {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 0.3rem;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    #no-sessions {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    /* ── Spinner ──────────────────────────────────────────────── */
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner {
+      width: 14px; height: 14px;
+      border: 2px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      display: inline-block;
+      animation: spin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+
+    /* ── Responsive: stack below 700px ───────────────────────── */
+    @media (max-width: 700px) {
+      .layout { grid-template-columns: 1fr; }
+      .main   { border-right: none; border-bottom: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>AI Research Agent</h1>
+  <span>portfolio #7</span>
+</header>
+
+<div class="layout">
+
+  <!-- ── Main panel ─────────────────────────────────────────── -->
+  <div class="main">
+
+    <!-- Search bar -->
+    <div class="search-row">
+      <input id="topic-input" type="text"
+             placeholder="Enter a research topic…"
+             autocomplete="off" />
+      <button id="research-btn" class="btn">Research</button>
+    </div>
+
+    <!-- Duplicate warning banner -->
+    <div id="dup-banner">
+      <strong id="dup-topic"></strong> was researched <span id="dup-age"></span>.
+      <div class="dup-actions">
+        <button class="dup-btn" id="dup-load">Load saved result</button>
+        <button class="dup-btn" id="dup-again">Research again</button>
+      </div>
+    </div>
+
+    <!-- Live step stream -->
+    <div id="steps">
+      <div class="step system">
+        <span class="step-body" style="color:var(--muted)">Enter a topic above to start researching.</span>
+      </div>
+    </div>
+
+    <!-- Summary panel (hidden until done) -->
+    <div id="summary-wrap">
+      <h2>Research Summary</h2>
+      <div id="summary-content"></div>
+    </div>
+
+  </div>
+
+  <!-- ── Sidebar: research library ──────────────────────────── -->
+  <div class="sidebar">
+    <h2>Research Library</h2>
+    <div id="session-list"><p id="no-sessions">No sessions yet.</p></div>
+  </div>
+
+</div>
+
+<script>
+// ── Tool → display config ────────────────────────────────────────────────────
+const TOOL_CONFIG = {
+  search_wikipedia:      { cls: "wikipedia", icon: "📖", label: "Wikipedia Search" },
+  get_wikipedia_article: { cls: "wikipedia", icon: "📖", label: "Wikipedia Article" },
+  web_search:            { cls: "ddg",       icon: "🔍", label: "DuckDuckGo" },
+  fetch_url:             { cls: "fetch",     icon: "🌐", label: "Fetch URL" },
+};
+
+// ── State ────────────────────────────────────────────────────────────────────
+let allSessions    = [];   // full session list from /api/sessions
+let pendingSession = null; // {id, summary} of a dup the user may choose to load
+
+// ── DOM refs ─────────────────────────────────────────────────────────────────
+const topicInput   = document.getElementById("topic-input");
+const researchBtn  = document.getElementById("research-btn");
+const stepsEl      = document.getElementById("steps");
+const summaryWrap  = document.getElementById("summary-wrap");
+const summaryEl    = document.getElementById("summary-content");
+const dupBanner    = document.getElementById("dup-banner");
+const dupTopic     = document.getElementById("dup-topic");
+const dupAge       = document.getElementById("dup-age");
+const dupLoad      = document.getElementById("dup-load");
+const dupAgain     = document.getElementById("dup-again");
+const sessionList  = document.getElementById("session-list");
+const noSessions   = document.getElementById("no-sessions");
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+function clearSteps() {
+  stepsEl.innerHTML = "";
+}
+
+function addStep(cls, icon, html) {
+  const div = document.createElement("div");
+  div.className = `step ${cls}`;
+  div.innerHTML = `<span class="step-icon">${icon}</span><span class="step-body">${html}</span>`;
+  stepsEl.appendChild(div);
+  stepsEl.scrollTop = stepsEl.scrollHeight;
+  return div;
+}
+
+function addSpinnerStep(cls, icon, html) {
+  const div = document.createElement("div");
+  div.className = `step ${cls}`;
+  div.innerHTML = `<span class="step-icon">${icon}</span><span class="step-body">${html} <span class="spinner"></span></span>`;
+  stepsEl.appendChild(div);
+  stepsEl.scrollTop = stepsEl.scrollHeight;
+  return div;
+}
+
+function ageString(isoStr) {
+  const diff = Date.now() - new Date(isoStr).getTime();
+  const mins  = Math.floor(diff / 60_000);
+  const hrs   = Math.floor(diff / 3_600_000);
+  const days  = Math.floor(diff / 86_400_000);
+  if (days > 0)  return `${days} day${days > 1 ? "s" : ""} ago`;
+  if (hrs  > 0)  return `${hrs} hour${hrs > 1 ? "s" : ""} ago`;
+  if (mins > 0)  return `${mins} minute${mins > 1 ? "s" : ""} ago`;
+  return "just now";
+}
+
+// ── Session sidebar ───────────────────────────────────────────────────────────
+
+async function loadSessions() {
+  try {
+    const res = await fetch("/api/sessions");
+    allSessions = await res.json();
+    renderSidebar();
+  } catch (_) { /* sidebar is non-critical */ }
+}
+
+function renderSidebar() {
+  if (allSessions.length === 0) {
+    sessionList.innerHTML = '<p id="no-sessions">No sessions yet.</p>';
+    return;
+  }
+  sessionList.innerHTML = "";
+  for (const s of allSessions) {
+    const card = document.createElement("div");
+    card.className = "session-card";
+    card.innerHTML = `
+      <div class="s-topic">${escText(s.topic)}</div>
+      <div class="s-meta">${ageString(s.created_at)} · ${s.tool_call_count} tool calls</div>
+      <div class="s-summary-preview">${escText(s.summary.slice(0, 120))}…</div>
+    `;
+    card.addEventListener("click", () => showSavedSession(s));
+    sessionList.appendChild(card);
+  }
+}
+
+function showSavedSession(s) {
+  summaryWrap.style.display = "block";
+  summaryEl.innerHTML = marked.parse(s.summary);
+  clearSteps();
+  addStep("system", "📂",
+    `Loaded saved session: <strong>${escText(s.topic)}</strong> (${ageString(s.created_at)})`);
+}
+
+function escText(str) {
+  const d = document.createElement("div");
+  d.textContent = str;
+  return d.innerHTML;
+}
+
+// ── Duplicate detection ───────────────────────────────────────────────────────
+
+function findDuplicate(topic) {
+  const norm = topic.trim().toLowerCase();
+  const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;   // 7 days in ms
+  return allSessions.find(s =>
+    s.topic.trim().toLowerCase() === norm &&
+    new Date(s.created_at).getTime() > cutoff
+  );
+}
+
+function showDupBanner(s, topic) {
+  pendingSession = s;
+  dupTopic.textContent = topic;
+  dupAge.textContent   = ageString(s.created_at);
+  dupBanner.style.display = "block";
+}
+
+dupLoad.addEventListener("click", () => {
+  dupBanner.style.display = "none";
+  if (pendingSession) showSavedSession(pendingSession);
+});
+
+dupAgain.addEventListener("click", () => {
+  dupBanner.style.display = "none";
+  startResearch(topicInput.value.trim(), true);
+});
+
+// ── Research flow ─────────────────────────────────────────────────────────────
+
+function startResearch(topic, force = false) {
+  if (!topic) return;
+
+  // Duplicate check (client-side, against the in-memory session list)
+  if (!force) {
+    const dup = findDuplicate(topic);
+    if (dup) { showDupBanner(dup, topic); return; }
+  }
+
+  researchBtn.disabled = true;
+  topicInput.disabled  = true;
+  summaryWrap.style.display = "none";
+  dupBanner.style.display   = "none";
+  clearSteps();
+
+  // POST to /api/research — returns a streaming SSE response
+  fetch("/api/research", {
+    method:  "POST",
+    headers: { "Content-Type": "application/json" },
+    body:    JSON.stringify({ topic }),
+  }).then(response => {
+    if (!response.ok) {
+      addStep("system", "❌", `Server error: ${response.status}`);
+      resetUI();
+      return;
+    }
+
+    // Read the SSE stream via a ReadableStream decoder
+    const reader  = response.body.getReader();
+    const decoder = new TextDecoder();
+    let   buffer  = "";
+    let   spinner = null;
+
+    function processLine(line) {
+      if (!line.startsWith("data: ")) return;
+      let evt;
+      try { evt = JSON.parse(line.slice(6)); } catch (_) { return; }
+
+      if (spinner) { spinner.remove(); spinner = null; }
+
+      switch (evt.type) {
+        case "start":
+          spinner = addSpinnerStep("system", "🤖",
+            `Starting research on <strong>${escText(evt.topic)}</strong>…`);
+          break;
+
+        case "tool_call": {
+          const cfg   = TOOL_CONFIG[evt.tool] || { cls: "system", icon: "🔧", label: evt.tool };
+          const input = evt.input;
+          let desc = "";
+          if (input.query)  desc = escText(input.query);
+          if (input.title)  desc = escText(input.title);
+          if (input.url)    desc = `<code style="font-size:0.78rem">${escText(input.url)}</code>`;
+          spinner = addSpinnerStep(cfg.cls, cfg.icon,
+            `<span class="tool-label">${cfg.label}</span> — ${desc} <span style="color:var(--muted)">(${evt.count}/${evt.cap})</span>`);
+          break;
+        }
+
+        case "tool_result": {
+          const cfg = TOOL_CONFIG[evt.tool] || { cls: "system", icon: "✅", label: evt.tool };
+          addStep(cfg.cls, "✅",
+            `<span class="tool-label">${cfg.label}</span> result: <span style="color:var(--muted)">${escText(evt.preview)}</span>`);
+          break;
+        }
+
+        case "cap_reached":
+          addStep("system", "⚠️", `<span style="color:var(--ddg)">${escText(evt.message)}</span>`);
+          break;
+
+        case "done":
+          addStep("system", "✅", "Research complete — summary ready.");
+          summaryWrap.style.display = "block";
+          summaryEl.innerHTML = marked.parse(evt.text);
+          // Refresh the sidebar with the new session
+          loadSessions();
+          resetUI();
+          break;
+
+        case "error":
+          addStep("system", "❌", `Error: ${escText(evt.message || JSON.stringify(evt))}`);
+          resetUI();
+          break;
+      }
+    }
+
+    function read() {
+      reader.read().then(({ done, value }) => {
+        if (done) { resetUI(); return; }
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop();   // keep incomplete line in buffer
+        for (const line of lines) {
+          if (line.trim()) processLine(line);
+        }
+        read();
+      }).catch(err => {
+        addStep("system", "❌", `Stream error: ${escText(String(err))}`);
+        resetUI();
+      });
+    }
+    read();
+
+  }).catch(err => {
+    addStep("system", "❌", `Fetch error: ${escText(String(err))}`);
+    resetUI();
+  });
+}
+
+function resetUI() {
+  researchBtn.disabled = false;
+  topicInput.disabled  = false;
+}
+
+// ── Event listeners ───────────────────────────────────────────────────────────
+
+researchBtn.addEventListener("click", () => {
+  startResearch(topicInput.value.trim());
+});
+
+topicInput.addEventListener("keydown", e => {
+  if (e.key === "Enter") startResearch(topicInput.value.trim());
+});
+
+// ── Boot ──────────────────────────────────────────────────────────────────────
+loadSessions();
+</script>
+</body>
+</html>
